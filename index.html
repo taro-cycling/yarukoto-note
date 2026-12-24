@@ -7,6 +7,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="やることノート">
 <meta name="theme-color" content="#0f766e">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="apple-touch-icon.png">
 <title>やることノート</title>
 <meta name="claude:search" content="練習・勉強・生活などカテゴリー別にその日のやることを書き、できたらチェックするスマホ向けの予定管理アプリ。日・週・月・年の画面で達成率や大きな予定、目標を確認できる。毎日のくり返しや、できなかったことを翌日に送る機能もある。ToDoリスト、手帳、習慣トラッカー。">
 <style>
@@ -441,8 +443,13 @@ function renderSettings(){
     + (db.routines.length? db.routines.map(r=>'<div class="set-row" data-rid="'+esc(r.id)+'" style="cursor:pointer"><span class="chip" style="background:'+esc(catOf(r.cat).color)+';color:#fff">'+esc(catOf(r.cat).name)+'</span><div style="flex:1">'+esc(r.text)+'<div class="muted">'+(r.days.length===7?'毎日':DOW.filter(x=>r.days.includes(x)).map(x=>WD[x]).join('・'))+(r.time?' '+esc(r.time):'')+'</div></div></div>').join('') : '')
     + '<div class="actions"><button class="btn ghost sm" id="addRt">＋くり返しを追加</button></div></div>';
   h += '<div class="card"><h2>データのバックアップ</h2><div class="muted">データはこのスマホのブラウザの中に保存されています。機種変更やデータ消去に備えて、ときどき書き出しておくと安心です。</div>'
-    + '<div class="actions"><button class="btn ghost" id="exp">バックアップを保存</button><button class="btn ghost" id="imp">復元する</button></div>'
+    + '<div class="actions"><button class="btn ghost" id="exp">ファイルに保存</button><button class="btn ghost" id="imp">ファイルから復元</button></div>'
+    + '<div class="muted" style="margin-top:10px">ファイル保存がうまくいかないときは、文字としてコピーしてメモアプリに貼っておき、あとで貼り付けて戻せます。</div>'
+    + '<div class="actions"><button class="btn ghost" id="cpy">文字でコピー</button><button class="btn ghost" id="pst">貼り付けて復元</button></div>'
     + '<input type="file" id="impFile" accept=".json,application/json" class="hidden"></div>';
+  const SC = [['0.9','小さめ'],['1','ふつう'],['1.15','大きめ'],['1.3','とても大きい']];
+  const curSc = String((db.ui && db.ui.scale) || 1);
+  h += '<div class="card"><h2>文字の大きさ</h2><div class="chips" id="scale">'+SC.map(([v,l])=>'<button type="button" data-v="'+v+'" class="'+(v===curSc?'on':'')+'">'+l+'</button>').join('')+'</div></div>';
   h += '<div class="card"><h2>ホーム画面に追加</h2><div class="muted">iPhoneのSafariで開き、共有ボタン →「ホーム画面に追加」でアプリのように使えます。</div></div>';
   h += '<div class="card"><h2>その他</h2><div class="muted">登録しているやること：'+db.tasks.filter(visible).length+'件</div><div class="actions"><button class="btn warn" id="wipe">すべてのデータを消去</button></div></div>';
   view.innerHTML = h;
@@ -463,6 +470,23 @@ function renderSettings(){
   view.querySelector('#addCat').onclick = ()=>{ db.cats.push({id:uid(), name:'新しいカテゴリー', color:'#9333ea'}); save(); render(); };
   view.querySelector('#addRt').onclick = ()=>openRoutine(null);
   view.querySelectorAll('[data-rid]').forEach(el=>el.onclick = ()=>openRoutine(db.routines.find(r=>r.id===el.dataset.rid)));
+  view.querySelector('#scale').addEventListener('click', e=>{ const b = e.target.closest('button'); if(!b) return;
+    db.ui = Object.assign({}, db.ui, {scale:+b.dataset.v}); save(); applyScale(); render(); });
+  view.querySelector('#cpy').onclick = ()=>{
+    const txt = JSON.stringify(db);
+    (navigator.clipboard? navigator.clipboard.writeText(txt) : Promise.reject()).then(()=>toast('コピーしました。メモアプリに貼っておいてください'))
+      .catch(()=>{ openSheet('<h3>バックアップの文字</h3><div class="muted">下の文字をすべて選んでコピーしてください。</div><textarea id="cpTxt" style="min-height:200px" readonly></textarea><div class="actions"><button class="btn ghost" id="cpClose">閉じる</button></div>');
+        const ta = sheet.querySelector('#cpTxt'); ta.value = txt; ta.focus(); ta.select(); sheet.querySelector('#cpClose').onclick = closeSheet; });
+  };
+  view.querySelector('#pst').onclick = ()=>{
+    openSheet('<h3>貼り付けて復元</h3><div class="muted">「文字でコピー」で保存しておいた文字を、ここに貼り付けてください。</div><textarea id="psTxt" style="min-height:200px"></textarea><div class="actions"><button class="btn ghost" id="psClose">閉じる</button><button class="btn" id="psGo">復元する</button></div>');
+    sheet.querySelector('#psClose').onclick = closeSheet;
+    sheet.querySelector('#psGo').onclick = ()=>{
+      let d; try{ d = JSON.parse(sheet.querySelector('#psTxt').value.trim()); }catch(e){}
+      if(!d || !Array.isArray(d.tasks)){ toast('この文字は読み込めませんでした'); return; }
+      ask('貼り付けた内容で今のデータを置き換えますか？', '復元する').then(ok=>{ if(!ok) return; db = migrate(Object.assign(fresh(), {v2:false}, d)); save(); closeSheet(); render(); toast('復元しました'); });
+    };
+  };
   view.querySelector('#exp').onclick = ()=>{
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(db)], {type:'application/json'}));
@@ -472,7 +496,7 @@ function renderSettings(){
   view.querySelector('#impFile').onchange = e=>{
     const f = e.target.files[0]; if(!f) return;
     f.text().then(txt=>{ const d = JSON.parse(txt); if(!d || !Array.isArray(d.tasks)) throw 0;
-      return ask('バックアップで今のデータを置き換えますか？', '復元する').then(ok=>{ if(!ok) return; db = Object.assign(fresh(), d); save(); render(); toast('復元しました'); });
+      return ask('バックアップで今のデータを置き換えますか？', '復元する').then(ok=>{ if(!ok) return; db = migrate(Object.assign(fresh(), {v2:false}, d)); save(); render(); toast('復元しました'); });
     }).catch(()=>toast('このファイルは読み込めませんでした'));
   };
   view.querySelector('#wipe').onclick = ()=>ask('本当にすべてのデータを消しますか？（元に戻せません）', 'すべて消去', true).then(ok=>{ if(!ok) return; db = fresh(); save(); render(); toast('消去しました'); });
@@ -557,6 +581,20 @@ function ask(msg, okLabel, danger){
 let tt;
 function toast(m){ const el = document.getElementById('toast'); el.textContent = m; el.classList.add('show'); clearTimeout(tt); tt = setTimeout(()=>el.classList.remove('show'), 1600); }
 
+// 画面の拡大率。iPad（特にiPad mini）のSafariはパソコン用の表示（幅980px）で開くため全体が縮んで見える。
+// 実際の画面幅より広く表示されているときは、その分だけ拡大して文字を読みやすい大きさに戻す。
+function applyScale(){
+  const land = (screen.orientation && screen.orientation.type.startsWith('landscape')) || Math.abs(window.orientation||0)===90;
+  const dev = land ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  const auto = navigator.maxTouchPoints>1 && dev && vw > dev*1.05 ? vw/dev : 1; // タッチ端末だけ（パソコンは対象外）
+  const user = (db.ui && +db.ui.scale) || 1;
+  const z = Math.round(auto*user*100)/100;
+  document.documentElement.style.zoom = z===1 ? '' : String(z);
+}
+addEventListener('resize', applyScale);
+addEventListener('orientationchange', ()=>setTimeout(applyScale, 300));
+applyScale();
 ensureAround();
 render();
 }
