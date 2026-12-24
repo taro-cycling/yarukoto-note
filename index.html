@@ -182,6 +182,24 @@ const wdClass = d => d.getDay()===0?'sun':d.getDay()===6?'sat':'';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // カテゴリー名は「・」や空白のところでだけ改行する（「合宿」のような言葉の途中で切れないように）
 const catLabel = name => String(name).split(/(?<=[・\s/／])/).map(w=>w.trim().length<=4? '<span class="nw">'+esc(w)+'</span>' : esc(w)).join('<wbr>');
+// 先頭の時刻を読み取る。音声入力の揺れ（全角数字・漢数字・午前午後・半・読点）に対応。
+// 「2時間走」のような所要時間は時刻として扱わない。
+function kanjiNum(k){
+  const d = {'〇':0,'零':0,'一':1,'二':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
+  if(!k.includes('十')) return +[...k].map(c=>d[c]).join('');
+  const [a,b] = k.split('十'); return (a? d[a] : 1)*10 + (b? d[b] : 0);
+}
+function parseTime(v){
+  let s = v.normalize('NFKC').replace(/[〇零一二三四五六七八九十]+(?=[時分:])/g, kanjiNum).trim();
+  let m = s.match(/^(午前|午後|朝|夕方|夜)?\s*(\d{1,2})(?::(\d{2})|時(?!間)(?:(半)|(\d{1,2})分(?!間))?)[\s、,.。]*(?:から|に|より)?[\s、,.。]*(.+)$/);
+  if(!m) return null;
+  let h = +m[2], mi = m[3]!=null? +m[3] : m[4]? 30 : m[5]!=null? +m[5] : 0;
+  const ap = m[1];
+  if((ap==='午後'||ap==='夕方'||ap==='夜') && h<12) h += 12;
+  if(ap==='午前' && h===12) h = 0;
+  if(h>24 || mi>59 || !m[6].trim()) return null;
+  return {time: pad(h%24)+':'+pad(mi), text: m[6].trim()};
+}
 const catOf = id => db.cats.find(c=>c.id===id) || db.cats[db.cats.length-1] || {id:'', name:'その他', color:'#64748b'};
 
 // ===== くり返し（毎日・曜日指定）を、その日のやることとして展開 =====
@@ -305,8 +323,8 @@ function renderDay(){
   function addTask(f, i){
     const v = i.value.trim();
     if(!v){ openTask(null, {date:cur, cat:f.dataset.cat, big:!!catOf(f.dataset.cat).big}); return; } // 空で＋を押したら詳しい入力画面を開く
-    const m = v.match(/^(\d{1,2})[:：](\d{2})\s*(.+)$/); // 「7:00 朝練」のように書くと時刻つき
-    db.tasks.push({id:uid(), date:cur, cat:f.dataset.cat, text: m? m[3] : v, time: m? pad(+m[1])+':'+m[2] : '', done:false, big: !!catOf(f.dataset.cat).big});
+    const pt = parseTime(v); // 「7:00 朝練」「7時半 朝練」「午後3時15分 塾」のように書くと時刻つき
+    db.tasks.push({id:uid(), date:cur, cat:f.dataset.cat, text: pt? pt.text : v, time: pt? pt.time : '', done:false, big: !!catOf(f.dataset.cat).big});
     save(); render();
     const again = view.querySelector('.add[data-cat="'+f.dataset.cat+'"] input'); if(again) again.focus();
   }
