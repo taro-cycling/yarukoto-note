@@ -49,7 +49,9 @@ nav button.on{color:var(--main);font-weight:800;box-shadow:inset 0 3px 0 var(--m
 .summary{display:flex;gap:10px;align-items:center}
 .ring{--p:0;width:58px;height:58px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:800;font-size:15px;
   background:conic-gradient(var(--main) calc(var(--p)*1%), var(--line) 0)}
+.ring{cursor:default;user-select:none}
 .ring span{width:44px;height:44px;border-radius:50%;background:var(--card);display:grid;place-items:center}
+.ring span.none{color:var(--sub);font-weight:600}
 .cat{border-left:5px solid var(--c);}
 .cat h2{color:var(--ink);font-size:15px}
 .cat h2 .cnt{color:var(--sub);font-weight:600;font-size:13px}
@@ -121,6 +123,8 @@ label{display:block;font-size:13px;color:var(--sub);margin:10px 0 4px;font-weigh
 .set-row input[type=color]{width:44px;height:40px;padding:2px;flex:none}
 .set-row .x{flex:none;border:0;background:none;color:var(--danger);font-size:20px;width:36px;height:40px}
 .hidden{display:none!important}
+.clab{width:4.6em;flex:none;font-weight:700;line-height:1.25;overflow-wrap:anywhere}
+.nw{white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.toast{transition:none}}
 </style>
 </head>
@@ -176,6 +180,8 @@ const weekStart = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.get
 const md = s => { const d = parse(s); return (d.getMonth()+1)+'/'+d.getDate()+'('+WD[d.getDay()]+')'; };
 const wdClass = d => d.getDay()===0?'sun':d.getDay()===6?'sat':'';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// カテゴリー名は「・」や空白のところでだけ改行する（「合宿」のような言葉の途中で切れないように）
+const catLabel = name => String(name).split(/(?<=[・\s/／])/).map(w=>w.trim().length<=4? '<span class="nw">'+esc(w)+'</span>' : esc(w)).join('<wbr>');
 const catOf = id => db.cats.find(c=>c.id===id) || db.cats[db.cats.length-1] || {id:'', name:'その他', color:'#64748b'};
 
 // ===== くり返し（毎日・曜日指定）を、その日のやることとして展開 =====
@@ -276,7 +282,7 @@ function renderDay(){
       + (mo? '<div><span class="chip">月</span>'+esc(mo)+'</div>':'')
       + (wk? '<div><span class="chip">週</span>'+esc(wk)+'</div>':'') + '</div>';
   }
-  h += '<div class="card summary"><div class="ring" style="--p:'+(r||0)+'"><span>'+(r===null?'—':r+'%')+'</span></div>'
+  h += '<div class="card summary"><div class="ring" style="--p:'+(r||0)+'"><span'+(r===null?' class="none"':'')+'>'+(r||0)+'%</span></div>'
     + '<div style="flex:1"><div style="font-weight:800">'+(list.length? done+' / '+list.length+' できた' : 'やることを書いてみよう')+'</div>'
     + '<div class="muted">'+(st? '🔥 '+st+'日連続でチェック中' : 'ひとつチェックすると連続記録スタート')+'</div></div></div>';
   db.cats.forEach(c=>{
@@ -332,9 +338,9 @@ function renderWeek(){
   const s = weekStart(parse(cur)), a = ymd(s), b = ymd(addDays(s,6));
   const all = tasksBetween(a,b), r = rateOf(all);
   let h = goalHTML(goalKey.week(cur), '今週の目標', '例：毎日30分 英単語');
-  h += '<div class="card summary"><div class="ring" style="--p:'+(r||0)+'"><span>'+(r===null?'—':r+'%')+'</span></div><div style="flex:1">'
+  h += '<div class="card summary"><div class="ring" style="--p:'+(r||0)+'"><span'+(r===null?' class="none"':'')+'>'+(r||0)+'%</span></div><div style="flex:1">'
     + db.cats.map(c=>{ const ts = all.filter(t=>catOf(t.cat).id===c.id); const cr = rateOf(ts);
-        return '<div class="row" style="gap:6px;font-size:13px"><span style="width:52px;color:'+esc(c.color)+';font-weight:700">'+esc(c.name)+'</span><div class="prog"><i style="width:'+(cr||0)+'%;background:'+esc(c.color)+'"></i></div><span style="width:44px;text-align:right" class="muted">'+(ts.length? ts.filter(t=>t.done).length+'/'+ts.length:'—')+'</span></div>'; }).join('')
+        return '<div class="row" style="gap:6px;font-size:13px"><span class="clab" style="color:'+esc(c.color)+'">'+catLabel(c.name)+'</span><div class="prog"><i style="width:'+(cr||0)+'%;background:'+esc(c.color)+'"></i></div><span style="width:44px;text-align:right" class="muted">'+(ts.length? ts.filter(t=>t.done).length+'/'+ts.length:'0')+'</span></div>'; }).join('')
     + '</div></div>';
   h += '<div class="card"><h2>毎日のようす<span class="muted">日付をタップで開く</span></h2>';
   for(let k=0;k<7;k++){
@@ -342,7 +348,7 @@ function renderWeek(){
     const big = ts.filter(t=>t.big).map(t=>t.text).join('・');
     h += '<div class="wday'+(ds===today()?' today':'')+'" data-day="'+ds+'"><div class="d '+wdClass(d)+'">'+md(ds)+'</div>'
       + '<div style="flex:1"><div class="prog"><i style="width:'+(dr||0)+'%"></i></div>'+(big? '<div class="muted" style="color:var(--accent)">★ '+esc(big)+'</div>':'')+'</div>'
-      + '<div class="r">'+(ts.length? ts.filter(t=>t.done).length+'/'+ts.length : '—')+'</div></div>';
+      + '<div class="r">'+(ts.length? ts.filter(t=>t.done).length+'/'+ts.length : '0')+'</div></div>';
   }
   h += '</div>';
   view.innerHTML = h; bindGoals();
@@ -366,7 +372,7 @@ function renderMonth(){
       + (ts.some(x=>x.big)? '<i class="bd"></i>':'') + '<small>'+(ts.length? ts.filter(x=>x.done).length+'/'+ts.length:'')+'</small></div>';
   }
   h += '</div><div class="legend">できた割合 少<i></i><i class="lv1"></i><i class="lv2"></i><i class="lv3"></i>多　<span style="color:var(--accent)">●</span>大きな予定</div>'
-    + '<div class="row between muted"><span>この月の達成率</span><b style="color:var(--ink)">'+(r===null?'—':r+'%')+'</b></div></div>';
+    + '<div class="row between muted"><span>この月の達成率</span><b style="color:var(--ink)">'+(r||0)+'%</b></div></div>';
   h += bigListHTML(bigBetween(a,b), 'この月の大きな予定');
   view.innerHTML = h; bindGoals(); bindBig();
   view.querySelectorAll('[data-day]').forEach(el=>el.onclick = ()=>goto('day', el.dataset.day));
